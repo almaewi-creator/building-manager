@@ -513,7 +513,16 @@ const SUPABASE_ANON_KEY = "sb_publishable_juhc8_HhtPYLlYtaVGb0XA_ZBnzQO3e";
 let supabaseClient = null;
 function getSupabaseClient(){
   if(!supabaseClient && typeof supabase !== 'undefined' && supabase.createClient){
-    try{ supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY); }catch(e){ console.error('Supabase init failed', e); }
+    try{ supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        auth:{ persistSession:true, autoRefreshToken:true, detectSessionInUrl:true,
+               storage: (hasLocalStorage ? window.localStorage : undefined) } });
+      /* إذا انتهت صلاحية الجلسة ثم تجدّدت (أو سجّل الدخول من نافذة أخرى) ندخل مباشرة بدل البقاء على شاشة الدخول */
+      supabaseClient.auth.onAuthStateChange((ev, session)=>{
+        if(session && (ev==='SIGNED_IN'||ev==='TOKEN_REFRESHED'||ev==='INITIAL_SESSION')){
+          const a=document.getElementById('authScreen');
+          if(a && a.style.display==='flex' && !window.__bmPwReset) enterApp();
+        }
+      }); }catch(e){ console.error('Supabase init failed', e); }
   }
   return supabaseClient;
 }
@@ -691,6 +700,7 @@ function migrateState(){
     state.roomPaymentsSeeded = true;
   }
   (state.units||[]).forEach(u=>{ if(!Array.isArray(u.notes)) u.notes = []; });
+  try{ repairVoucherLinks(); }catch(e){}
 }
 async function saveState(){
   // Conflict guard: before writing, check whether another tab/device has
@@ -736,12 +746,23 @@ async function manualSaveNow(btn){
 
 /* ---------------- auth (Supabase Auth — real login, real password security) ---------------- */
 async function supaGetSession(){
-  const client = getSupabaseClient();
-  if(!client) return null;
-  try{
-    const { data } = await client.auth.getSession();
-    return data && data.session ? data.session : null;
-  }catch(e){ return null; }
+  /* نحاول أكثر من مرة: أول فتح للصفحة قد يتأخر فيه تحميل مكتبة الدخول أو تجديد الجلسة
+     (خصوصًا على الجوال أو مع إنترنت ضعيف) — وكان هذا يُظهر شاشة الدخول رغم أن الجلسة محفوظة */
+  for(let i=0;i<4;i++){
+    const client = getSupabaseClient();
+    if(client){
+      try{
+        const { data } = await client.auth.getSession();
+        if(data && data.session) return data.session;
+      }catch(e){}
+      if(!hasStoredAuth()) return null; // لا توجد جلسة محفوظة أصلًا — لا داعي للانتظار
+    }
+    await new Promise(r=>setTimeout(r, 800));
+  }
+  return null;
+}
+function hasStoredAuth(){
+  try{ return !!(Object.keys(localStorage).some(k=>/^sb-.*-auth-token$/.test(k))); }catch(e){ return false; }
 }
 async function supaLogin(email, password){
   const client = getSupabaseClient();
@@ -2462,7 +2483,7 @@ async function saveArrearsCollection(unitId){
   if(prevAmt>0) u.arrearsPrevious = Number(u.arrearsPrevious||0) + prevAmt; // المتأخر مخزّن بالسالب
   if(!state.nextIds) state.nextIds = {}; if(!state.nextIds.tx) state.nextIds.tx = 1;
   if(txAmount>0){
-    state.transactions.push({id:'t'+(state.nextIds.tx++), type:'income', amount:txAmount, category:'اشتراكات متأخرة', method,
+    state.transactions.push({id:newTxId(), type:'income', amount:txAmount, category:'اشتراكات متأخرة', method,
       date, place, hasAttachment:false,
       note:'تحصيل متأخرات ما قبل الاستلام — '+u.number+' ('+u.owner+')'+(labels.length?': '+labels.join('، '):'')+(prevAmt>0?(labels.length?' + ':': ')+'مستحقات سابقة '+fmt(prevAmt)+' ر.س':'')});
   }
@@ -3221,7 +3242,7 @@ function syncRoomTx(roomId, mk){
     date: (tx && tx.date && String(tx.date).slice(0,7)===mk) ? tx.date : date,
     note:'إيجار '+monthLabel(mk)+(r.tenant?' — '+r.tenant:''), roomPayKey:key, depositDate:(rec.depositDate||undefined) };
   if(tx){ Object.assign(tx, payload); }
-  else { state.transactions.push(Object.assign({id:'t'+(state.nextIds.tx++), hasAttachment:false}, payload)); }
+  else { state.transactions.push(Object.assign({id:newTxId(), hasAttachment:false}, payload)); }
   return true;
 }
 async function backfillRoomTx(){
@@ -4150,6 +4171,37 @@ const VCH_PRINT_STYLE = `
   .vch-footer{ font-size:10px; }
   @page{size:A4;margin:0;}
 `;
+
+/* معرّف فريد لكل حركة مالية: يتأكد أن الرقم الجديد غير مستخدم، حتى لو كان العدّاد متأخرًا عن الحركات الموجودة */
+function newTxId(){
+  if(!state.nextIds) state.nextIds = {};
+  const used = new Set((state.transactions||[]).map(t=>t.id));
+  let maxN = 0; used.forEach(id=>{ const m=/^t(\d+)$/.exec(id||''); if(m) maxN=Math.max(maxN,Number(m[1])); });
+  let n = Math.max(Number(state.nextIds.tx)||1, maxN+1);
+  while(used.has('t'+n)) n++;
+  state.nextIds.tx = n+1;
+  return 't'+n;
+}
+/* يبحث عن حركة مصروف موجودة تخص هذا السند (برقمه) وغير مربوطة بسند آخر — لتفادي إنشاء مصروف مكرر */
+function findExistingVoucherTx(v){
+  const label = String(v.no).padStart(4,'0');
+  const re = new RegExp('سند صرف رقم\\s*0*'+Number(v.no)+'(?!\\d)');
+  const takenBy = new Map((state.vouchers||[]).filter(o=>o!==v && o.txId).map(o=>[o.txId,o]));
+  const cands = (state.transactions||[]).filter(t=>t.type==='expense' && !takenBy.has(t.id) &&
+    (Number(t.voucherNo)===Number(v.no) || re.test(t.note||'')));
+  if(!cands.length) return null;
+  const amt = vchTotalAmount(v);
+  return cands.find(t=>Math.abs(Number(t.amount)-amt)<0.005) || cands[0];
+}
+/* إصلاح تلقائي عند التحميل: معرّفات الحركات المكررة + ربط السندات بمصروفاتها الموجودة */
+function repairVoucherLinks(){
+  const txs = state.transactions||[]; const seen = new Set();
+  txs.forEach(t=>{ if(!t.id || seen.has(t.id)){ t.id = newTxId(); } seen.add(t.id); });
+  (state.vouchers||[]).forEach(v=>{
+    if(v.txId && txs.some(t=>t.id===v.txId)) return;
+    const t = findExistingVoucherTx(v); if(t){ v.txId = t.id; t.voucherNo = v.no; }
+  });
+}
 // Creates or updates the المصروفات transaction linked to a voucher, so every
 // سند صرف automatically shows up as an expense — instead of the two living
 // as separate, easy-to-forget records. Returns the transaction's id.
@@ -4167,6 +4219,7 @@ function syncVoucherExpenseTx(voucherNo, draft, existingTxId){
     voucherNo
   };
   let tx = existingTxId ? state.transactions.find(t=>t.id===existingTxId) : null;
+  if(!tx){ const ex = findExistingVoucherTx(Object.assign({}, draft, {no:voucherNo})); if(ex) tx = ex; }
   if(tx){
     if(draft.method==='card' && (tx.method==='شبكة'||tx.method==='بطاقة مدى'||tx.method==='شراء عبر نقاط البيع')) payload.method = tx.method; // لا نفقد التفريق بين مدى وشبكة
     if(tx.payDate && payload.date===tx.payDate){ delete payload.date; } // شهر التسجيل المنقول يبقى كما هو
@@ -4177,7 +4230,7 @@ function syncVoucherExpenseTx(voucherNo, draft, existingTxId){
     if(!state.nextIds.tx) state.nextIds.tx = 1;
     const a = applyExpenseAccMonth(payload.date);
     if(a.payDate){ payload.date = a.date; payload.payDate = a.payDate; }
-    tx = Object.assign({id:'t'+(state.nextIds.tx++), hasAttachment:false}, payload);
+    tx = Object.assign({id:newTxId(), hasAttachment:false}, payload);
     state.transactions.push(tx);
   }
   return tx.id;
@@ -4188,14 +4241,16 @@ function syncVoucherExpenseTx(voucherNo, draft, existingTxId){
 async function backfillVoucherExpenseLinks(){
   const unlinked = state.vouchers.filter(v=>(!v.txId || !state.transactions.some(t=>t.id===v.txId)) && !isMonthLocked(v.date));
   if(unlinked.length===0){ alert('كل السندات مرتبطة بمصروفاتها بالفعل ✅'); return; }
-  if(!confirm('هذا بينشئ حركة مصروف جديدة لكل سند من '+unlinked.length+' سند غير مرتبط حاليًا بمصروف، بنفس مبلغه وتاريخه. تكمل؟')) return;
+  if(!confirm('بيتم ربط '+unlinked.length+' سند غير مرتبط: أي سند له مصروف موجود بنفس الرقم يُربط به، والباقي يُنشأ له مصروف جديد. تكمل؟')) return;
+  let relinked=0;
   unlinked.forEach(v=>{
-    const txId = syncVoucherExpenseTx(v.no, v, null);
-    v.txId = txId;
+    const ex = findExistingVoucherTx(v);
+    if(ex){ v.txId = ex.id; ex.voucherNo = v.no; relinked++; return; }
+    v.txId = syncVoucherExpenseTx(v.no, v, null);
   });
   await saveState();
   render();
-  alert('تم — تم ربط '+unlinked.length+' سند بحركات مصروف جديدة في الإيرادات والمصروفات.');
+  alert('تم — ربط '+unlinked.length+' سند: '+relinked+' بمصروفاتها الموجودة، و'+(unlinked.length-relinked)+' بمصروف جديد.');
 }
 /* سند آخر (غير المفتوح للتعديل) له نفس الرقم؟ */
 function vchDuplicateOf(n, exceptId){
@@ -4519,7 +4574,7 @@ async function saveTx(id){
   } else {
     if(!assertMonthOpen(accDate,'إضافة حركة فيه')) return;
     if(payDate && !assertMonthOpen(payDate,'تسجيل دفعة فيه')) return;
-    tx = {id:'t'+(state.nextIds.tx++), type, amount, category, method, note, date:accDate, place, hasAttachment:false};
+    tx = {id:newTxId(), type, amount, category, method, note, date:accDate, place, hasAttachment:false};
     if(payDate) tx.payDate = payDate;
     state.transactions.push(tx);
   }
