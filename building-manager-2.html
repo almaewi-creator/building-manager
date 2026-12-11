@@ -520,7 +520,7 @@ function getSupabaseClient(){
       supabaseClient.auth.onAuthStateChange((ev, session)=>{
         if(session && (ev==='SIGNED_IN'||ev==='TOKEN_REFRESHED'||ev==='INITIAL_SESSION')){
           const a=document.getElementById('authScreen');
-          if(a && a.style.display==='flex' && !window.__bmPwReset) enterApp();
+          if(a && a.style.display==='flex' && !window.__bmPwReset) setTimeout(()=>enterApp(), 0); /* بعد انتهاء دالة الدخول — استدعاؤها مباشرة هنا يعلّق المكتبة */
         }
       }); }catch(e){ console.error('Supabase init failed', e); }
   }
@@ -894,7 +894,10 @@ function copyRecoveryText(btn){
   document.body.removeChild(ta);
   setTimeout(()=>{ btn.textContent='📋 نسخ هذا النص'; }, 3000);
 }
+let __bmEntering=false;
 async function enterApp(){
+  if(__bmEntering) return; __bmEntering=true;
+  try{
   document.getElementById('authScreen').style.display = 'none';
   document.getElementById('app').style.display = 'flex';
 
@@ -902,6 +905,7 @@ async function enterApp(){
   const session = await supaGetSession();
   if(session && session.user) document.getElementById('authUserLabel').textContent = session.user.email;
   render();
+  } finally { __bmEntering=false; }
 }
 
 /* ---------------- nav ---------------- */
