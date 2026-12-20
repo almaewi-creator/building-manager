@@ -1095,6 +1095,12 @@ function managerSalaryText(){
   const months = monthsBetweenInclusive(m.startMonth, _toM).length;
   return `مستحقات المدير غير المصروفة: ${fmt(amt)} ر.س شهريًا منذ ${monthLabel(m.startMonth)} — المتراكم حتى نهاية ${monthLabel(_toM)}: ${fmt(months*amt)} ر.س (مؤجلة، التزام على الجمعية غير مصروف ولا يدخل في المصروفات أو الرصيد).`;
 }
+/* المتراكم من راتب المدير المؤجل حتى نهاية الشهر الحالي (0 إن كان متنازلًا أو غير محدد) */
+function managerSalaryAccrued(){
+  const m = getManagerSalary(); const amt = Number(m.amount)||0;
+  if(!(amt>0) || !m.startMonth || m.status==='waived') return 0;
+  return monthsBetweenInclusive(m.startMonth, currentMonthKey()).length * amt;
+}
 function trustAmount(){ return Number(state.trustFunds && state.trustFunds.amount)||0; }
 function setBankActual(){
   const cur = state.bankActual && state.bankActual.amount!==undefined ? state.bankActual.amount : '';
@@ -1538,6 +1544,13 @@ function renderDashboard(main){
     ${(state.transfers||[]).length?`<div style="font-size:12px;padding:6px 0;border-bottom:1px solid #eef0f2;"><b>تحويلات بين الأماكن:</b>${(state.transfers||[]).slice().sort((a,b)=>(a.date||'').localeCompare(b.date||'')).map(t=>`<div style="display:flex;justify-content:space-between;gap:6px;margin-top:4px;"><span>${esc(t.date||'')} — ${esc(PLACE_LABEL[t.from]||t.from)} ← ${esc(PLACE_LABEL[t.to]||t.to)}${t.note?' ('+esc(t.note)+')':''}</span><span><b>${fmt(t.amount)} ر.س</b> <a href="#" onclick="deleteTransfer('${t.id}');return false;" style="color:#c0392b;">حذف</a></span></div>`).join('')}</div>`:''}
     <div style="padding:6px 0;"><button class="btn-ghost btn-sm" onclick="openTransferModal()">↔ تسجيل تحويل بين الأماكن</button></div>
     <div style="display:flex;justify-content:space-between;padding-top:8px;font-size:14px;"><b>المجموع = رصيد الحساب</b><b>${fmt(pb.total)} ر.س</b></div>
+    ${(()=>{const acc=managerSalaryAccrued(); if(!(acc>0)) return ''; const net=acc-pb.custody;
+      return `<div style="margin-top:10px;padding:8px 10px;background:#fbf6ec;border:1px solid #eadcc0;border-radius:8px;font-size:13px;">
+        <div style="display:flex;justify-content:space-between;padding:3px 0;"><span>💼 راتب المدير المستحق (مؤجل حتى نهاية ${monthLabel(currentMonthKey())})</span><b>${fmt(acc)} ر.س</b></div>
+        <div style="display:flex;justify-content:space-between;padding:3px 0;"><span>− عهدة المدير (مبلغ الجمعية عنده)</span><b>${fmt(pb.custody)} ر.س</b></div>
+        <div style="display:flex;justify-content:space-between;padding:5px 0 0;border-top:1px solid #eadcc0;margin-top:3px;color:${net>=0?'#1f7a4a':'#c0392b'};"><b>${net>=0?'الصافي المستحق للمدير على الجمعية':'الصافي المستحق للجمعية على المدير'}</b><b>${fmt(Math.abs(net))} ر.س</b></div>
+        <div style="font-size:11px;color:#7a6a4a;margin-top:3px;">للإيضاح فقط: لا يدخل في رصيد البنك ولا في المجموع أعلاه.</div>
+      </div>`;})()}
     <div style="font-size:11px;color:var(--text-dim);margin-top:6px;">دفعات الشقق وإيجارات الغرف من شهر بدء استلام حساب العمارة (الإعدادات) تُحسب في البنك، وما قبله عهدة المدير. المصروفات عهدة ما لم تحدّد "مكان المبلغ" في الحركة.</div>`;
   main.appendChild(placeBox);
   const msTxt = managerSalaryText();
