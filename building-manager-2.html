@@ -663,6 +663,8 @@ function migrateState(){
   if(state.billingStartMonth===undefined) state.billingStartMonth = '';
   if(state.billingModeIgnoreStart===undefined) state.billingModeIgnoreStart = false;
   if(state.openingBalance===undefined) state.openingBalance = 0;
+  /* قرار خالد 20 ديسمبر 2026: لا تخصيص لراتب سبتمبر، كل الأشهر مستحقة — يُمسح نص التخصيص القديم إن كان محفوظًا */
+  if(state.managerSalary && /بالكامل لأعمال تطوير/.test(state.managerSalary.customText||'')) state.managerSalary.customText = '';
   /* أمانة في حساب البنك: مبلغ موجود فعليًا في البنك لكنه ليس من أموال الجمعية (مثل رصيد الحساب عند الاستلام). لا يدخل الإيرادات ولا الرصيد، ويُضاف فقط عند مطابقة رصيد البنك */
   if(state.trustFunds===undefined){
     state.trustFunds = {amount:0, note:''}; // الحساب يبدأ من صفر ريال (قرار خالد 20 ديسمبر 2026)
