@@ -665,7 +665,7 @@ function migrateState(){
   if(state.openingBalance===undefined) state.openingBalance = 0;
   /* أمانة في حساب البنك: مبلغ موجود فعليًا في البنك لكنه ليس من أموال الجمعية (مثل رصيد الحساب عند الاستلام). لا يدخل الإيرادات ولا الرصيد، ويُضاف فقط عند مطابقة رصيد البنك */
   if(state.trustFunds===undefined){
-    state.trustFunds = (!Number(state.openingBalance)) ? {amount:2818.36, note:'رصيد حساب العمارة عند الاستلام (سبتمبر 2026) — أمانة، لا تدخل في حسابات الجمعية'} : {amount:0, note:''};
+    state.trustFunds = {amount:0, note:''}; // الحساب يبدأ من صفر ريال (قرار خالد 20 ديسمبر 2026)
   }
   if(!state.nextVoucherNo) state.nextVoucherNo = 1;
   if(!state.voucherDefaults) state.voucherDefaults = {accountant:'', manager:''};
@@ -1095,8 +1095,9 @@ function managerSalaryText(){
 function trustAmount(){ return Number(state.trustFunds && state.trustFunds.amount)||0; }
 function setBankActual(){
   const cur = state.bankActual && state.bankActual.amount!==undefined ? state.bankActual.amount : '';
-  const v = prompt('اكتب رصيد حساب العمارة كما يظهر في تطبيق بنك الرياض نفسه (وليس رقم هذا التطبيق):', cur);
+  const v = prompt('اكتب رصيد حساب العمارة كما يظهر في تطبيق بنك الرياض نفسه (وليس رقم هذا التطبيق).\nلإلغاء المطابقة مع البنك نهائيًا: امسح الرقم واضغط موافق.', cur);
   if(v===null) return;
+  if(String(v).trim()===''){ delete state.bankActual; saveState(); render(); return; } // إلغاء المطابقة: لا يُقارن بالبنك ولا يظهر فرق
   const n = Number(String(v).replace(/[^\d.\-]/g,''));
   if(isNaN(n) || String(v).trim()===''){ alert('رقم غير صالح'); return; }
   state.bankActual = {amount:n, date:todayISODate()};
