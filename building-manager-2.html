@@ -1091,8 +1091,9 @@ function managerSalaryText(){
   if(custom) return custom;
   if(!(amt>0) || !m.startMonth) return '';
   if(m.status==='waived') return `تنازل المدير عن راتبه الشهري (${fmt(amt)} ر.س) اعتبارًا من ${monthLabel(m.startMonth)} — لم يُصرف ولا يُسجَّل التزامًا.`;
-  const months = monthsBetweenInclusive(m.startMonth, lastCompletedMonthKey()).length;
-  return `مستحقات المدير غير المصروفة: ${fmt(amt)} ر.س شهريًا منذ ${monthLabel(m.startMonth)} — المتراكم حتى نهاية ${monthLabel(lastCompletedMonthKey())}: ${fmt(months*amt)} ر.س (مؤجلة، التزام على الجمعية غير مصروف ولا يدخل في المصروفات أو الرصيد).`;
+  const _toM = currentMonthKey(); // يشمل الشهر الحالي (طلب خالد 20 ديسمبر 2026)
+  const months = monthsBetweenInclusive(m.startMonth, _toM).length;
+  return `مستحقات المدير غير المصروفة: ${fmt(amt)} ر.س شهريًا منذ ${monthLabel(m.startMonth)} — المتراكم حتى نهاية ${monthLabel(_toM)}: ${fmt(months*amt)} ر.س (مؤجلة، التزام على الجمعية غير مصروف ولا يدخل في المصروفات أو الرصيد).`;
 }
 function trustAmount(){ return Number(state.trustFunds && state.trustFunds.amount)||0; }
 function setBankActual(){
