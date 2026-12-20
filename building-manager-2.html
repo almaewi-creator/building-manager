@@ -1075,9 +1075,9 @@ async function deleteTransfer(id){
 
 /* مستحقات المدير غير المصروفة: بند إفصاحي فقط، لا يدخل في الرصيد ولا في المصروفات */
 function getManagerSalary(){
-  return state.managerSalary || {amount:1500, startMonth:'2026-09', status:'deferred'};
+  return state.managerSalary || {amount:2000, startMonth:'2026-09', status:'deferred'};
 }
-const DEFAULT_SALARY_NOTE = 'راتب المدير لشهر سبتمبر 2026 خُصِّص بالكامل لأعمال تطوير المبنى وتحسينه، إسهامًا مني في الارتقاء بالمبنى وخدمة ساكنيه.';
+const DEFAULT_SALARY_NOTE = ''; // بلا تخصيص: كل الأشهر من سبتمبر 2026 مستحقة ومؤجلة (قرار خالد 20 ديسمبر 2026)
 function managerSalaryCustom(){
   const m = getManagerSalary();
   return (m.customText===undefined) ? DEFAULT_SALARY_NOTE : String(m.customText||'').trim();
